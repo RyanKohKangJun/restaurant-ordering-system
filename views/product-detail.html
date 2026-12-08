@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Product Details - Member View</title>
+
+  <!-- Bootstrap -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <!-- Your custom CSS -->
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+
+<body>
+
+  <!-- Navigation Bar (identical to products.html) -->
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+    <div class="container">
+      <a class="navbar-brand" href="#">Restaurant Ordering System</a>
+      <div class="navbar-nav ms-auto align-items-center">
+        <span class="navbar-text me-3">Welcome, Member</span>
+        <a href="/cart/retrieve/all" class="nav-link me-3 position-relative" title="View Cart">
+          🛒
+          <span id="cart-badge" class="badge rounded-pill bg-primary position-absolute top-0 start-100 translate-middle"
+            style="display:none; font-size:0.65rem;">0</span>
+        </a>
+        <a href="/logout" class="btn btn-outline-light btn-sm">Logout</a>
+      </div>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="container mt-4">
+
+    <!-- Back Button -->
+    <div class="mb-3">
+      <a href="/member/products" class="btn btn-outline-secondary btn-sm">
+        ← Back to Products
+      </a>
+    </div>
+
+    <!-- Loading State -->
+    <div id="loading" class="text-center py-5">
+      <div class="spinner-border text-secondary" role="status">
+        <span class="visually-hidden">Loading...</span>
+      </div>
+    </div>
+
+    <!-- Error State -->
+    <div id="error-message" class="alert alert-danger" style="display: none;">
+      Failed to load product details.
+    </div>
+
+    <!-- Product Detail Card -->
+    <div id="product-detail" style="display: none;">
+      <div class="card">
+        <div class="card-body">
+          <div class="d-flex justify-content-between align-items-center mb-4">
+            <h4 class="card-title mb-0" id="detail-name"></h4>
+            <a id="leave-feedback-link" href="#" class="btn btn-primary btn-sm">
+              Leave Feedback
+            </a>
+          </div>
+
+          <table class="table table-striped align-middle">
+            <tbody>
+              <tr>
+                <th scope="row" style="width: 200px;">Category</th>
+                <td id="detail-category"></td>
+              </tr>
+              <tr>
+                <th scope="row">Description</th>
+                <td id="detail-description"></td>
+              </tr>
+              <tr>
+                <th scope="row">Price</th>
+                <td id="detail-price"></td>
+              </tr>
+              <tr>
+                <th scope="row">Status</th>
+                <td id="detail-status"></td>
+              </tr>
+              <tr>
+                <th scope="row">Created At</th>
+                <td id="detail-created-at"></td>
+              </tr>
+            </tbody>
+          </table>
+
+        </div>
+      </div>
+
+      <!-- Feedback For This Product (all members) -->
+      <div class="card mt-4">
+        <div class="card-body">
+          <h5 class="card-title text-center mb-4">Feedback For This Product</h5>
+          <div id="product-feedback-loading" class="text-center text-muted py-3">
+            Loading feedback...
+          </div>
+          <div id="product-feedback-empty" class="alert alert-info" style="display: none;">
+            No feedback yet for this product.
+          </div>
+          <div id="product-feedback-list"></div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- Bootstrap JS -->
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js">
+  </script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', fetchProductDetail);
+
+    // Decides whether the button says "Leave Feedback" (none yet) or
+    // "Update Feedback" (this member already reviewed this product).
+    async function setupFeedbackButton(productId) {
+      const link = document.getElementById('leave-feedback-link');
+      try {
+        const res = await fetch('/feedback');
+        const data = await res.json();
+
+        if (data.success && Array.isArray(data.feedback)) {
+          const existing = data.feedback.find(
+            f => String(f.product_id) === String(productId)
+          );
+          if (existing) {
+            link.textContent = 'Update Feedback';
+            link.href = `/member/feedback`;
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('Could not check existing feedback:', err);
+      }
+      // Default: no feedback yet (or check failed) -> go to create
+      link.textContent = 'Leave Feedback';
+      link.href = `/member/feedback/create?product_id=${productId}`;
+    }
+
+    async function fetchProductDetail() {
+      const params = new URLSearchParams(window.location.search);
+      const productId = params.get('id');
+
+      const loading = document.getElementById('loading');
+      const errorMessage = document.getElementById('error-message');
+      const productDetail = document.getElementById('product-detail');
+
+      // If no product ID is present in the URL, show error immediately
+      if (!productId) {
+        loading.style.display = 'none';
+        errorMessage.style.display = 'block';
+        errorMessage.textContent = 'No product specified.';
+        return;
+      }
+
+      try {
+        const response = await fetch(`/products/${productId}`);
+        const data = await response.json();
+
+        loading.style.display = 'none';
+
+        if (!data.success || !data.product) {
+          errorMessage.style.display = 'block';
+          return;
+        }
+
+        const product = data.product;
+
+        document.title = `${product.name} - Member View`;
+        document.getElementById('detail-name').textContent = product.name;
+        await setupFeedbackButton(product.product_id);
+        document.getElementById('detail-category').textContent = product.category || '-';
+        document.getElementById('detail-description').textContent = product.description || '-';
+        document.getElementById('detail-price').textContent = `$${parseFloat(product.price).toFixed(2)}`;
+        document.getElementById('detail-created-at').textContent = new Date(product.created_at).toLocaleDateString();
+
+        // Render availability badge, consistent with products.html
+        const statusCell = document.getElementById('detail-status');
+        statusCell.innerHTML = `
+          <span class="badge ${product.is_available ? 'bg-success' : 'bg-secondary'}">
+            ${product.is_available ? 'Available' : 'Unavailable'}
+          </span>
+        `;
+
+        productDetail.style.display = 'block';
+
+        // Load all feedback for this product (every member's)
+        loadProductFeedback(product.product_id);
+
+      } catch (error) {
+        console.error('Error fetching product detail:', error);
+        loading.style.display = 'none';
+        errorMessage.style.display = 'block';
+      }
+    }
+
+    // Helper: render a star string like ★★★☆☆ for a rating 1-5
+    function renderStars(rating) {
+      const filled = '\u2605'.repeat(rating);
+      const empty = '\u2606'.repeat(5 - rating);
+      return filled + empty;
+    }
+
+    // Escape user text before inserting as HTML
+    function esc(s) {
+      const div = document.createElement('div');
+      div.textContent = s == null ? '' : String(s);
+      return div.innerHTML;
+    }
+
+    let CURRENT_MEMBER_ID = null;
+
+    async function loadProductFeedback(productId) {
+      const loadingEl = document.getElementById('product-feedback-loading');
+      const emptyEl = document.getElementById('product-feedback-empty');
+      const listEl = document.getElementById('product-feedback-list');
+
+      try {
+        const res = await fetch(`/feedback/product/${productId}`);
+        const data = await res.json();
+
+        loadingEl.style.display = 'none';
+
+        if (!data.success || !data.feedback || data.feedback.length === 0) {
+          emptyEl.style.display = 'block';
+          return;
+        }
+
+        CURRENT_MEMBER_ID = data.currentMemberId;
+        listEl.innerHTML = '';
+
+        for (const item of data.feedback) {
+          const isMyFeedback = String(item.member_id) === String(CURRENT_MEMBER_ID);
+          const card = document.createElement('div');
+          card.className = 'border rounded p-3 mb-3';
+          card.innerHTML = `
+            <div class="fw-bold">
+              Member Username: ${esc(item.member_username)}
+              ${isMyFeedback ? '<span class="badge bg-primary ms-1">You</span>' : ''}
+            </div>
+            <div>Rating: <span style="color: #f5a623;">${renderStars(item.rating)}</span></div>
+            <div>Comment: ${esc(item.comment_text)}</div>
+            <div class="text-muted small mb-2">
+              Last Updated: ${new Date(item.updated_at).toLocaleString()}
+            </div>
+            <div class="responses-container ms-3 border-start ps-3" id="responses-${item.feedback_id}">
+              <div class="text-muted small">Loading responses...</div>
+            </div>
+            ${
+            // Top-level response box: shown to everyone EXCEPT the feedback author
+            isMyFeedback
+              ? '<div class="text-muted small fst-italic mt-2">You cannot respond to your own feedback.</div>'
+              : `<div class="mt-2">
+                     <textarea class="form-control form-control-sm mb-1" rows="1"
+                       id="reply-box-${item.feedback_id}" placeholder="Write a response..."></textarea>
+                     <button class="btn btn-sm btn-outline-primary"
+                       onclick="submitResponse(${item.feedback_id}, null, ${item.feedback_id})">
+                       Respond
+                     </button>
+                   </div>`
+            }
+          `;
+          listEl.appendChild(card);
+
+          // Load this feedback's response thread
+          loadResponses(item.feedback_id);
+        }
+
+      } catch (err) {
+        console.error('Error loading product feedback:', err);
+        loadingEl.style.display = 'none';
+        emptyEl.style.display = 'block';
+      }
+    }
+
+    async function loadResponses(feedbackId) {
+      const container = document.getElementById(`responses-${feedbackId}`);
+      try {
+        const res = await fetch(`/response/${feedbackId}`);
+        const data = await res.json();
+
+        if (!data.success) {
+          container.innerHTML = '<div class="text-danger small">Failed to load responses.</div>';
+          return;
+        }
+
+        if (!data.responses || data.responses.length === 0) {
+          container.innerHTML = '';
+          return;
+        }
+
+        // Build a tree from the flat list using parent_response_id
+        const byParent = {};
+        data.responses.forEach(r => {
+          const key = r.parent_response_id === null ? 'root' : r.parent_response_id;
+          (byParent[key] = byParent[key] || []).push(r);
+        });
+
+        container.innerHTML = renderResponseNodes(byParent, 'root', feedbackId, data.currentMemberId);
+
+      } catch (err) {
+        console.error('Error loading responses:', err);
+        container.innerHTML = '<div class="text-danger small">Failed to load responses.</div>';
+      }
+    }
+
+    // Recursively render responses and their nested replies
+    function renderResponseNodes(byParent, parentKey, feedbackId, currentMemberId) {
+      const children = byParent[parentKey] || [];
+      if (children.length === 0) return '';
+
+      return children.map(r => {
+        const isMine = String(r.member_id) === String(currentMemberId);
+        const childrenHtml = renderResponseNodes(byParent, r.response_id, feedbackId, currentMemberId);
+        return `
+          <div class="border rounded p-2 mb-2" style="background:#fafafa;">
+            <div class="small">
+              <span class="fw-bold">${esc(r.member_username)}</span>
+              ${isMine ? '<span class="badge bg-primary ms-1">You</span>' : ''}
+              <span class="text-muted ms-1">${new Date(r.created_at).toLocaleString()}</span>
+            </div>
+            <div class="small">${esc(r.response_text)}</div>
+            <div class="mt-1">
+              <button class="btn btn-sm btn-link p-0 me-2"
+                onclick="toggleReplyBox('${r.response_id}')">Reply</button>
+              ${isMine
+            ? `<button class="btn btn-sm btn-link text-danger p-0"
+                     onclick="deleteResponse(${r.response_id}, ${feedbackId})">Delete</button>`
+            : ''}
+            </div>
+            <div id="reply-wrap-${r.response_id}" style="display:none;" class="mt-1">
+              <textarea class="form-control form-control-sm mb-1" rows="1"
+                id="reply-box-r-${r.response_id}" placeholder="Write a reply..."></textarea>
+              <button class="btn btn-sm btn-outline-primary"
+                onclick="submitResponse(${feedbackId}, ${r.response_id}, '${r.response_id}')">
+                Send Reply
+              </button>
+            </div>
+            <div class="ms-3 border-start ps-2 mt-2">${childrenHtml}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function toggleReplyBox(responseId) {
+      const wrap = document.getElementById(`reply-wrap-${responseId}`);
+      wrap.style.display = wrap.style.display === 'none' ? 'block' : 'none';
+    }
+
+    // boxKey: for top-level use the feedbackId, for replies use the responseId
+    async function submitResponse(feedbackId, parentResponseId, boxKey) {
+      const boxId = parentResponseId === null
+        ? `reply-box-${boxKey}`
+        : `reply-box-r-${boxKey}`;
+      const text = document.getElementById(boxId).value.trim();
+      if (!text) {
+        alert('Response cannot be empty.');
+        return;
+      }
+
+      try {
+        const res = await fetch('/response', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            feedback_id: feedbackId,
+            response_text: text,
+            parent_response_id: parentResponseId
+          })
+        });
+        const data = await res.json();
+
+        if (!data.success) {
+          alert(data.message); // RAISE EXCEPTION message
+          return;
+        }
+        loadResponses(feedbackId); // refresh the thread
+
+      } catch (err) {
+        console.error('Error submitting response:', err);
+        alert('Failed to submit response.');
+      }
+    }
+
+    async function deleteResponse(responseId, feedbackId) {
+      if (!confirm('Delete this response? Any replies under it will also be removed.')) return;
+
+      try {
+        const res = await fetch(`/response/${responseId}`, { method: 'DELETE' });
+        const data = await res.json();
+
+        if (!data.success) {
+          alert(data.message);
+          return;
+        }
+        loadResponses(feedbackId);
+
+      } catch (err) {
+        console.error('Error deleting response:', err);
+        alert('Failed to delete response.');
+      }
+    }
+  </script>
+
+</body>
+
+</html>
